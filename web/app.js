@@ -1,6 +1,9 @@
 const $ = id => document.getElementById(id);
 const subjects = ['Anatomy & Physiology', 'Biochemistry', 'Microbiology', 'Pharmaceutics', 'Pharmacognosy'];
 let documents = [], questions = [], responses = [], position = 0;
+let building = false;
+let paperQuestions = [];
+let downloading = false;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -35,7 +38,7 @@ function syncFilters() {
     && (mode !== 'Past paper' || doc.kind === 'Past paper'));
   selectOptions($('source'), [['', 'All matching documents'], ...sources.map(doc => [doc.id, doc.name])]);
   const hasQuestions = sources.length > 0;
-  $('build-quiz').disabled = !hasQuestions;
+  $('build-quiz').disabled = $('build-paper').disabled = building || !hasQuestions;
   $('source-status').textContent = hasQuestions ? '' : mode === 'Past paper'
     ? 'Add a PDF as a Past paper in the Source Library to use this mode.'
     : 'Import a matching book or question bank in the Source Library.';
@@ -74,7 +77,7 @@ async function loadLibrary() {
 }
 
 function show(view) {
-  for (const [name, id] of [['studio', 'studio'], ['library', 'library-view']]) {
+  for (const [name, id] of [['studio', 'studio'], ['library', 'library-view'], ['paper', 'paper-view']]) {
     $(id).hidden = name !== view;
     const tab = $(name + '-tab');
     if (name === view) tab.setAttribute('aria-current', 'page');
@@ -83,6 +86,8 @@ function show(view) {
 }
 $('studio-tab').onclick = () => show('studio');
 $('library-tab').onclick = () => show('library');
+$('paper-tab').onclick = () => show('paper');
+$('paper-back').onclick = () => show('studio');
 selectOptions($('subject'), [['', 'All subjects'], ...subjects.map(value => [value, value])]);
 selectOptions($('upload-subject'), subjects.map(value => [value, value]));
 ['subject', 'mode', 'source'].forEach(id => $(id).addEventListener('change', syncFilters));
@@ -139,15 +144,22 @@ $('upload-form').addEventListener('submit', async event => {
 
 $('quiz-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const form = event.currentTarget;
-  const button = form.querySelector('button[type=submit]');
-  const request = Object.fromEntries(new FormData(form));
+  if (building) return;
+  const makePaper = event.submitter?.id === 'build-paper';
+  const request = Object.fromEntries(new FormData(event.currentTarget));
   request.topic = request.topic.trim() || $('syllabus-topic').value.trim();
-  button.disabled = true;
-  $('form-status').textContent = 'Building your practice set…';
+  building = true;
+  $('build-quiz').disabled = $('build-paper').disabled = true;
+  $('form-status').textContent = makePaper ? 'Building your exam paper…' : 'Building your practice set…';
   try {
-    questions = await api('/api/quiz', {method: 'POST', body: JSON.stringify(request),
+    const result = await api('/api/quiz', {method: 'POST', body: JSON.stringify(request),
       headers: {'Content-Type': 'application/json'}});
+    if (makePaper) {
+      $('form-status').textContent = result.length ? '' : 'No matching questions. Try a broader chapter or topic.';
+      if (result.length) startPaper(result, request.subject, Number(request.count));
+      return;
+    }
+    questions = result;
     position = 0;
     responses = [];
     $('form-status').textContent = questions.length < Number(request.count) && questions.length
@@ -156,7 +168,116 @@ $('quiz-form').addEventListener('submit', async event => {
   } catch (error) {
     $('form-status').textContent = error.message;
   } finally {
-    button.disabled = Boolean($('source-status').textContent);
+    building = false;
+    $('build-quiz').disabled = $('build-paper').disabled = Boolean($('source-status').textContent);
+  }
+});
+
+function updatePaperCount() {
+  const count = paperQuestions.filter(q => q.include).length;
+  $('paper-count').textContent = count + (count === 1 ? ' question selected · 1 mark' : ' questions selected · ' + count + ' marks');
+  $('download-paper').disabled = $('download-paper-bottom').disabled = downloading || !count;
+}
+
+function startPaper(set, subject, requested) {
+  paperQuestions = set.map(question => ({...question, options: [...question.options], include: true}));
+  $('paper-form').reset();
+  $('paper-title').value = 'MCQ Test';
+  $('paper-subject').value = subject;
+  $('paper-found').textContent = set.length < requested ? 'Found ' + set.length + ' of ' + requested + ' requested' : '';
+  $('paper-status').textContent = '';
+  $('paper-questions').replaceChildren(...paperQuestions.map(paperQuestion));
+  $('paper-tab').hidden = false;
+  updatePaperCount();
+  show('paper');
+  window.scrollTo(0, 0);
+  $('paper-heading').focus({preventScroll: true});
+}
+
+function paperQuestion(question, index) {
+  const item = element('li', undefined, 'paper-question');
+  const top = element('div', undefined, 'paper-question-head');
+  const included = element('label', undefined, 'paper-include');
+  const checkbox = element('input');
+  checkbox.type = 'checkbox';
+  checkbox.checked = true;
+  checkbox.setAttribute('aria-label', 'Include question ' + (index + 1) + ' in student PDF');
+  checkbox.onchange = () => {
+    question.include = checkbox.checked;
+    item.classList.toggle('excluded', !checkbox.checked);
+    $('paper-status').textContent = '';
+    updatePaperCount();
+  };
+  included.append(checkbox, document.createTextNode('Include'));
+  top.append(element('span', 'Question ' + (index + 1)), included);
+  const stem = element('h3', question.stem);
+  const options = element('ol', undefined, 'paper-options');
+  options.type = 'A';
+  const choices = question.options.map(text => element('li', text));
+  options.append(...choices);
+  const source = element('p', undefined, 'source');
+  source.append(sourceLink(question.source.id, question.source.name, question.page),
+    document.createTextNode(' · PDF page ' + question.page));
+  const key = element('p', question.answer === null ? 'No verified source key' : 'Source key: ' + 'ABCD'[question.answer], 'source');
+  const editor = element('details', undefined, 'paper-editor');
+  editor.append(element('summary', 'Edit question'));
+
+  function addEdit(label, value, maxlength, onChange) {
+    const field = element('label', label);
+    const input = element('textarea');
+    input.value = value;
+    input.maxLength = maxlength;
+    input.rows = 2;
+    input.oninput = () => {
+      onChange(input.value);
+      $('paper-status').textContent = '';
+    };
+    field.append(input);
+    editor.append(field);
+  }
+  addEdit('Question text', question.stem, 1200, value => {question.stem = stem.textContent = value;});
+  question.options.forEach((option, i) => addEdit('Option ' + 'ABCD'[i], option, 500, value => {
+    question.options[i] = choices[i].textContent = value;
+  }));
+  item.append(top, stem, options, source, key, editor);
+  return item;
+}
+
+$('paper-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (downloading) return;
+  const fromBottom = event.submitter === $('download-paper-bottom');
+  const fields = new FormData(event.currentTarget);
+  const selected = paperQuestions.filter(q => q.include)
+    .map(({stem, options}) => ({stem, options}));
+  if (!selected.length) return;
+  downloading = true;
+  updatePaperCount();
+  $('paper-status').textContent = 'Preparing printable PDF…';
+  try {
+    const response = await fetch('/api/paper', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({title: fields.get('title'), subject: fields.get('subject'),
+        minutes: fields.get('minutes') ? Number(fields.get('minutes')) : null, questions: selected})});
+    const media = response.headers.get('content-type') || '';
+    if (!response.ok || !media.startsWith('application/pdf')) {
+      const error = media.includes('application/json') ? (await response.json()).error : '';
+      throw new Error(error || 'Could not download the PDF. Try again.');
+    }
+    const file = URL.createObjectURL(await response.blob());
+    const link = element('a');
+    link.href = file;
+    link.download = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] || 'exam-paper.pdf';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(file), 30_000);
+    $('paper-status').textContent = 'Student PDF is ready.';
+  } catch (error) {
+    $('paper-status').textContent = error.message;
+    if (fromBottom) $('paper-status').focus();
+  } finally {
+    downloading = false;
+    updatePaperCount();
   }
 });
 

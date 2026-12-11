@@ -14,6 +14,7 @@ from urllib.parse import unquote, urlsplit
 import fitz
 
 from bank import BOLD_END, BOLD_START, CHAPTER, STYLED_BANKS, SUBJECTS, index_document
+from paper import make_paper
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('PHYSIO_DATA', ROOT / 'local-data'))
@@ -214,12 +215,14 @@ def quiz(request):
 
 
 class App(BaseHTTPRequestHandler):
-    def send_data(self, content, media, status=200):
+    def send_data(self, content, media, status=200, filename=None):
         self.send_response(status)
         self.send_header('Content-Type', media)
         self.send_header('Content-Length', str(len(content)))
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Cache-Control', 'no-store')
+        if filename:
+            self.send_header('Content-Disposition', f'attachment; filename="{filename}"')
         self.end_headers()
         self.wfile.write(content)
 
@@ -268,6 +271,11 @@ class App(BaseHTTPRequestHandler):
                 return self.json(ingest(name, subject, kind, pdf), 201)
             if self.path == '/api/quiz':
                 return self.json(quiz(json.loads(self.rfile.read(length))))
+            if self.path == '/api/paper':
+                if length > 2 * 1024 * 1024:
+                    return self.json({'error': 'The paper draft is too large.'}, 413)
+                pdf, filename = make_paper(json.loads(self.rfile.read(length)))
+                return self.send_data(pdf, 'application/pdf', filename=filename)
             self.json({'error': 'Page not found.'}, 404)
         except (ValueError, TypeError, fitz.FileDataError) as error:
             self.json({'error': str(error)}, 400)

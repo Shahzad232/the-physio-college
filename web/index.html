@@ -8,20 +8,21 @@
 <script defer src="/app.js"></script>
 </head>
 <body>
-<header><div class="frame mast"><a class="brand" href="/"><span class="mark">P</span><span>The Physio College</span></a><nav aria-label="Workspace"><button id="studio-tab" aria-current="page">MCQ Studio</button><button id="library-tab">Source Library</button></nav></div></header>
+<header><div class="frame mast"><a class="brand" href="/"><span class="mark">P</span><span>The Physio College</span></a><nav aria-label="Workspace"><button id="studio-tab" aria-current="page">MCQ Studio</button><button id="library-tab">Source Library</button><button id="paper-tab" hidden>Exam Paper</button></nav></div></header>
 <main class="frame">
 <section id="studio">
 <div class="intro"><p class="eyebrow">STUDY WORKSPACE</p><h1>MCQ Studio</h1><p>Build a practice set from your textbooks and question banks.</p></div>
 <div class="workspace">
 <form class="panel builder" id="quiz-form">
-<h2>Build a practice set</h2>
+<h2>Choose your questions</h2>
 <label>Subject<select id="subject" name="subject"></select></label>
 <label>Question source<select id="mode" name="mode"><option value="Mixed">Mixed practice</option><option value="Book">New questions from books</option><option value="Existing">Existing MCQs and papers</option><option value="Past paper">Past papers only</option></select></label>
 <label>Source document<select id="source" name="source"></select></label>
 <label>Chapter<select id="chapter" name="chapter"></select></label>
 <label id="syllabus-field" hidden>Syllabus topic<select id="syllabus"><option value="">Choose a syllabus</option></select><input id="syllabus-topic" list="syllabus-topics" placeholder="Choose or type a topic" hidden><datalist id="syllabus-topics"></datalist></label>
 <div class="split"><label>Topic keyword<input id="topic" name="topic" placeholder="e.g. cell membrane"></label><label>Questions<input type="number" name="count" min="1" max="100" value="10" required></label></div>
-<button class="primary" id="build-quiz" type="submit" disabled>Build practice set <span aria-hidden="true">→</span></button>
+<button class="primary" id="build-paper" type="submit" disabled>Build exam paper <span aria-hidden="true">→</span></button>
+<button class="secondary practice-button" id="build-quiz" type="submit" disabled>Build practice set</button>
 <p class="note" id="source-status" role="status"></p>
 <p class="note" id="form-status" role="status"></p>
 </form>
@@ -43,6 +44,26 @@
 </form>
 <div class="panel practice"><div class="practice-head"><h2>Documents</h2><span id="source-count"></span></div><div id="library-list"></div></div>
 </div>
+</section>
+<section id="paper-view" hidden>
+<div class="intro paper-intro"><div><h1 id="paper-heading" tabindex="-1">Review exam paper</h1><p>Edit the questions and choose which ones to print.</p></div><button class="secondary" id="paper-back" type="button">Back to MCQ Studio</button></div>
+<form id="paper-form" class="workspace">
+<div class="panel builder paper-settings">
+<h2>Paper details</h2>
+<label>Paper title<input id="paper-title" name="title" maxlength="100" required></label>
+<label>Subject<input id="paper-subject" name="subject" maxlength="80" placeholder="Optional"></label>
+<label>Time allowed (minutes)<input name="minutes" type="number" min="1" max="600" placeholder="Optional"></label>
+<p class="note" id="paper-count" aria-live="polite"></p>
+<button class="primary" id="download-paper" type="submit">Download student PDF <span aria-hidden="true">↓</span></button>
+<p class="note">A4 · Each question carries one mark. Answer keys stay in this review.</p>
+<p class="note" id="paper-status" role="status" tabindex="-1"></p>
+</div>
+<div class="panel practice">
+<div class="practice-head"><h2>Questions</h2><span id="paper-found"></span></div>
+<ol id="paper-questions" class="paper-list"></ol>
+</div>
+<button class="primary paper-download-bottom" type="submit" id="download-paper-bottom">Download student PDF <span aria-hidden="true">↓</span></button>
+</form>
 </section>
 <noscript>Enable JavaScript to use the MCQ Studio.</noscript>
 </main>
