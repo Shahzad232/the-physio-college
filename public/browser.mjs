@@ -1,7 +1,3 @@
-const core = fetch('./question-bank.json').then(response => {
-  if (!response.ok) throw new Error('Could not load the question bank.');
-  return response.json();
-});
 const originals = new Map();
 const paperFiles = new Set();
 const blank = /[_＿]{2,}|(?:\.\s*){3,}|…|[-–—]{3,}/;
@@ -38,7 +34,7 @@ async function library() {
   for (const record of records) {
     if (!originals.has(record.id)) originals.set(record.id, URL.createObjectURL(record.pdf));
   }
-  return [...await core, ...records];
+  return records;
 }
 function summary(doc) {
   const {id, name, subject, kind, pages, questions, facts} = doc;
@@ -140,7 +136,7 @@ async function upload(options) {
           const {createWorker} = await import('./vendor/tesseract.mjs');
           ocr = await createWorker('eng', 1, {
             workerPath: new URL('./vendor/worker.min.js', import.meta.url).href,
-            corePath: new URL('./vendor/ocr-core', import.meta.url).href,
+            corePath: new URL('./vendor/ocr-core/tesseract-core-lstm.wasm.js', import.meta.url).href,
             langPath: new URL('./vendor/ocr-data', import.meta.url).href,
             workerBlobURL: false
           });

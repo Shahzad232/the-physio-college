@@ -1,20 +1,10 @@
-"""Assemble the public edition without publishing the original PDFs."""
-import json
+"""Assemble the public edition from code and browser dependencies only."""
 import shutil
 import sys
 import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from server import library
-
-BUILT_INS = {
-    'Anatomy and Physiology.pdf', 'Anatomy,  physiology mcq .pdf', 'Physiology & Anatomy McQs 1st Year.pdf',
-    'Biochemistry.pdf', 'Biochemistry mcq.pdf', 'Microbiology.pdf', 'Microbiology mcq.pdf',
-    'Pharmacognosy.pdf', 'PHARMACOGNOSY MCQs.pdf', 'pharmaceutics 1 (Chapter 1 to 6).pdf',
-    'PHARMACEUTICS MCQS.pdf',
-}
 
 
 def asset(archive, member, destination):
@@ -33,13 +23,10 @@ def build(destination, packages):
                         '<script src="/vendor/jspdf.js"></script>\n<script type="module" src="/browser.mjs"></script>')
     html = html.replace('Up to 32 MB per PDF. Scans may take a few minutes.',
                         'PDFs you add stay in this browser. Up to 32 MB per file.')
+    html = html.replace('Build a practice set from your textbooks and question banks.',
+                        'Add your own PDFs in the Source Library, then build a practice set or print an A4 exam.')
     (destination / 'index.html').write_text(html)
     shutil.copyfile(ROOT / 'public/browser.mjs', destination / 'browser.mjs')
-    bank = [{key: doc[key] for key in ('id', 'name', 'subject', 'kind', 'pages', 'questions', 'facts')}
-            for doc in library() if doc['name'] in BUILT_INS]
-    if {doc['name'] for doc in bank} != BUILT_INS or len(bank) != len(BUILT_INS):
-        raise RuntimeError('The eleven starter question indexes must be present.')
-    (destination / 'question-bank.json').write_text(json.dumps(bank, ensure_ascii=False, separators=(',', ':')))
     dependencies = {
         'pdfjs-dist-4.10.38.tgz': {
             'build/pdf.min.mjs': 'pdf.mjs', 'build/pdf.worker.min.mjs': 'pdf.worker.mjs',
@@ -50,10 +37,8 @@ def build(destination, packages):
             'dist/tesseract.esm.min.js': 'tesseract.mjs', 'dist/worker.min.js': 'worker.min.js',
             'dist/worker.min.js.LICENSE.txt': 'worker.min.js.LICENSE.txt', 'LICENSE.md': 'tesseract-LICENSE',
         },
-        'tesseract.js-core-6.0.0.tgz': {'LICENSE': 'ocr-core/LICENSE', **{
-            f'tesseract-core{variant}.wasm.js': f'ocr-core/tesseract-core{variant}.wasm.js'
-            for variant in ('', '-simd', '-lstm', '-simd-lstm')
-        }},
+        'tesseract.js-core-6.0.0.tgz': {'LICENSE': 'ocr-core/LICENSE',
+            'tesseract-core-lstm.wasm.js': 'ocr-core/tesseract-core-lstm.wasm.js'},
         'tesseract.js-data-eng-1.0.0.tgz': {'4.0.0_best_int/eng.traineddata.gz': 'ocr-data/eng.traineddata.gz'},
     }
     for archive, files in dependencies.items():
