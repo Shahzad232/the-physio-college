@@ -54,7 +54,11 @@
 <label>Subject<input id="paper-subject" name="subject" maxlength="80" placeholder="Optional"></label>
 <label>Time allowed (minutes)<input name="minutes" type="number" min="1" max="600" placeholder="Optional"></label>
 <p class="note" id="paper-count" aria-live="polite"></p>
-<button class="primary" id="download-paper" type="submit">Download student PDF <span aria-hidden="true">↓</span></button>
+<button class="primary" id="download-paper" type="submit">Prepare student PDF</button>
+<div class="paper-files" hidden>
+<a class="primary" data-paper-download target="_blank" rel="noopener">Download PDF <span aria-hidden="true">↓</span></a>
+<a class="secondary" data-paper-open target="_blank" rel="noopener">Open PDF</a>
+</div>
 <p class="note">A4 · Each question carries one mark. Answer keys stay in this review.</p>
 <p class="note" id="paper-status" role="status" tabindex="-1"></p>
 </div>
@@ -62,7 +66,13 @@
 <div class="practice-head"><h2>Questions</h2><span id="paper-found"></span></div>
 <div id="paper-sections"></div>
 </div>
-<button class="primary paper-download-bottom" type="submit" id="download-paper-bottom">Download student PDF <span aria-hidden="true">↓</span></button>
+<div class="paper-download-bottom">
+<button class="primary" type="submit" id="download-paper-bottom">Prepare student PDF</button>
+<div class="paper-files" hidden>
+<a class="primary" data-paper-download target="_blank" rel="noopener">Download PDF <span aria-hidden="true">↓</span></a>
+<a class="secondary" data-paper-open target="_blank" rel="noopener">Open PDF</a>
+</div>
+</div>
 </form>
 </section>
 <noscript>Enable JavaScript to use the MCQ Studio.</noscript>

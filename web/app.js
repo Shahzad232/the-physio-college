@@ -4,6 +4,7 @@ let documents = [], questions = [], responses = [], position = 0;
 let building = false;
 let paperQuestions = [];
 let downloading = false;
+let paperRevision = 0;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -188,7 +189,7 @@ function startPaper(set, subject, requested) {
   $('paper-title').value = 'MCQ Test';
   $('paper-subject').value = subject;
   $('paper-found').textContent = set.length < requested ? 'Found ' + set.length + ' of ' + requested + ' requested' : '';
-  $('paper-status').textContent = '';
+  invalidatePaperPDF();
   let index = 0;
   const sections = [];
   for (const [kind, title] of [['mcq', 'Multiple-choice questions'], ['blank', 'Fill in the blanks']]) {
@@ -256,12 +257,30 @@ function paperQuestion(question, index) {
   question.options.forEach((option, i) => addEdit('Option ' + 'ABCD'[i], option, 500, value => {
     question.options[i] = choices[i].textContent = value;
   }));
-  item.append(top, stem);
-  if (question.kind === 'mcq') item.append(options);
-  item.append(source, key, editor);
+  item.append(top, stem, options, source, key, editor);
   return item;
 }
 
+function showPaperFiles(file) {
+  for (const group of document.querySelectorAll('.paper-files')) {
+    group.hidden = !file;
+    group.previousElementSibling.hidden = Boolean(file);
+    if (file) {
+      const download = group.querySelector('[data-paper-download]');
+      download.href = file.url;
+      download.download = file.filename;
+      group.querySelector('[data-paper-open]').href = file.url + '?view=1';
+    }
+  }
+}
+
+function invalidatePaperPDF() {
+  paperRevision++;
+  showPaperFiles(null);
+  $('paper-status').textContent = '';
+}
+
+$('paper-form').addEventListener('input', invalidatePaperPDF);
 $('paper-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (downloading) return;
@@ -270,28 +289,21 @@ $('paper-form').addEventListener('submit', async event => {
   const selected = paperQuestions.filter(q => q.include)
     .map(({kind, stem, options}) => ({kind, stem, options}));
   if (!selected.length) return;
+  const revision = paperRevision;
+  const submitter = event.submitter || $('download-paper');
   downloading = true;
   updatePaperCount();
   $('paper-status').textContent = 'Preparing printable PDF…';
   try {
-    const response = await fetch('/api/paper', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    const file = await api('/api/paper/prepare', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({title: fields.get('title'), subject: fields.get('subject'),
         minutes: fields.get('minutes') ? Number(fields.get('minutes')) : null, questions: selected})});
-    const media = response.headers.get('content-type') || '';
-    if (!response.ok || !media.startsWith('application/pdf')) {
-      const error = media.includes('application/json') ? (await response.json()).error : '';
-      throw new Error(error || 'Could not download the PDF. Try again.');
-    }
-    const file = URL.createObjectURL(await response.blob());
-    const link = element('a');
-    link.href = file;
-    link.download = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] || 'exam-paper.pdf';
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(file), 30_000);
-    $('paper-status').textContent = 'Student PDF is ready.';
+    if (revision !== paperRevision) return;
+    showPaperFiles(file);
+    $('paper-status').textContent = 'The PDF is ready to download or open for printing.';
+    submitter.nextElementSibling.querySelector('[data-paper-download]').focus();
   } catch (error) {
+    if (revision !== paperRevision) return;
     $('paper-status').textContent = error.message;
     if (fromBottom) $('paper-status').focus();
   } finally {

@@ -76,5 +76,7 @@ button:disabled{opacity:.55;cursor:default}
 .paper-editor label{margin:10px 0 0}
 .paper-editor textarea{display:block;width:100%;resize:vertical;border:1px solid var(--line);border-radius:7px;padding:8px 10px;margin-top:4px;color:var(--ink);font:inherit;font-weight:400}
 .paper-download-bottom{display:none}
-@media(max-width:740px){.mast{flex-wrap:wrap;padding-block:9px;gap:5px}.paper-intro{align-items:start;flex-direction:column}.paper-settings{position:static}.paper-download-bottom{display:flex}}
+@media(max-width:740px){.mast{flex-wrap:wrap;padding-block:9px;gap:5px}.paper-intro{align-items:start;flex-direction:column}.paper-settings{position:static}.paper-download-bottom{display:block}}
 .paper-section>h3{margin:0;padding:10px 23px;background:var(--mint);color:var(--dark);font-size:14px}
+.paper-files{display:flex;flex-wrap:wrap;gap:7px}
+.paper-files a{text-decoration:none;align-items:center}

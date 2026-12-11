@@ -54,7 +54,7 @@ def select_paper_questions(candidates, count):
     for q in selected_blanks:
         stem = BLANK.sub(lambda match: '__________' + (' ' if match[0].endswith(' ') else ''),
                         q.get('fill_stem') or q['stem'])
-        result.append({**q, 'stem': stem, 'kind': 'blank', 'options': [],
+        result.append({**q, 'stem': stem, 'kind': 'blank',
                        'solution': q['options'][q['answer']]})
     return result
 
@@ -124,7 +124,7 @@ def make_paper(payload):
     section_number = 0
     for kind, label, instruction in (
         ('mcq', 'Multiple-choice questions', 'Circle one answer for each question.'),
-        ('blank', 'Fill in the blanks', 'Write the missing answer on each line.'),
+        ('blank', 'Fill in the blanks', 'Choose the correct option and write it in the blank.'),
     ):
         group = sections[kind]
         if not group:
@@ -137,8 +137,10 @@ def make_paper(payload):
             number += 1
             stem = field(question.get('stem', ''), f'Question {number}', 1200)
             block = [paragraph(f'{number}. {stem}', stem_style)]
-            if kind == 'mcq':
-                options = question.get('options')
+            options = question.get('options')
+            if kind == 'blank' and not BLANK.search(stem):
+                raise ValueError(f'Question {number} needs a blank. Use underscores where students should write.')
+            if kind == 'mcq' or options:
                 if not isinstance(options, list) or len(options) != 4:
                     raise ValueError(f'Question {number} must have four options.')
                 choices = [field(option, f'Question {number}, option {letter}', 500)
@@ -146,8 +148,6 @@ def make_paper(payload):
                 if len({choice.casefold() for choice in choices}) != 4:
                     raise ValueError(f'Question {number} must have four different options.')
                 block.extend(paragraph(f'{letter}. {choice}', choice_style) for letter, choice in zip('ABCD', choices))
-            elif not BLANK.search(stem):
-                raise ValueError(f'Question {number} needs a blank. Use underscores where students should write.')
             story.append(KeepTogether((section_heading if index == 0 else []) + block + [Spacer(1, 10)]))
 
     def footer(canvas, document):

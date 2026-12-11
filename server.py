@@ -4,8 +4,10 @@ import json
 import os
 import random
 import re
+import secrets
 import subprocess
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +25,31 @@ KINDS = ('Book', 'MCQ bank', 'Past paper', 'Syllabus')
 MAX_BYTES = 32 * 1024 * 1024
 TWO_COLUMN_SCAN = 'Physiology & Anatomy McQs 1st Year.pdf'
 ANATOMY_BANK = 'Anatomy,  physiology mcq .pdf'
+PAPER_TTL = 60 * 60
+PAPER_CACHE = {}
+PAPER_LOCK = threading.Lock()
+
+
+def store_paper(pdf, filename):
+    token = secrets.token_hex(16)
+    now = time.monotonic()
+    with PAPER_LOCK:
+        for key, (_, _, expiry) in list(PAPER_CACHE.items()):
+            if expiry <= now:
+                del PAPER_CACHE[key]
+        if len(PAPER_CACHE) >= 32:
+            del PAPER_CACHE[next(iter(PAPER_CACHE))]
+        PAPER_CACHE[token] = (pdf, filename, now + PAPER_TTL)
+    return '/api/paper/' + token + '/' + filename
+
+
+def get_paper(token):
+    with PAPER_LOCK:
+        entry = PAPER_CACHE.get(token)
+        if entry and entry[2] <= time.monotonic():
+            del PAPER_CACHE[token]
+            return None
+        return entry
 
 
 def styled_text(page):
@@ -218,14 +245,14 @@ def quiz(request):
 
 
 class App(BaseHTTPRequestHandler):
-    def send_data(self, content, media, status=200, filename=None):
+    def send_data(self, content, media, status=200, filename=None, disposition='attachment'):
         self.send_response(status)
         self.send_header('Content-Type', media)
         self.send_header('Content-Length', str(len(content)))
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Cache-Control', 'no-store')
         if filename:
-            self.send_header('Content-Disposition', f'attachment; filename="{filename}"')
+            self.send_header('Content-Disposition', f'{disposition}; filename="{filename}"')
         self.end_headers()
         self.wfile.write(content)
 
@@ -233,7 +260,8 @@ class App(BaseHTTPRequestHandler):
         self.send_data(json.dumps(payload, ensure_ascii=False).encode(), 'application/json; charset=utf-8', status)
 
     def do_GET(self):
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
         static = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
                   '/style.css': ('style.css', 'text/css')}
         if path in static:
@@ -241,6 +269,14 @@ class App(BaseHTTPRequestHandler):
             self.send_data((ROOT / 'web' / name).read_bytes(), media + '; charset=utf-8')
         elif path == '/api/library':
             self.json([summary(doc) for doc in library()])
+        elif match := re.fullmatch(r'/api/paper/([0-9a-f]{32})/([a-z0-9-]+\.pdf)', path):
+            entry = get_paper(match[1])
+            if not entry or match[2] != entry[1]:
+                return self.send_data(b'This PDF link has expired. Prepare the PDF again from your exam review.',
+                                      'text/plain; charset=utf-8', status=404)
+            pdf, filename, _ = entry
+            disposition = 'inline' if url.query == 'view=1' else 'attachment'
+            self.send_data(pdf, 'application/pdf', filename=filename, disposition=disposition)
         elif match := re.fullmatch(r'/api/syllabus/([0-9a-f]{24})', path):
             file = DATA / (match[1] + '.json')
             doc = json.loads(file.read_text()) if file.exists() else {}
@@ -274,10 +310,12 @@ class App(BaseHTTPRequestHandler):
                 return self.json(ingest(name, subject, kind, pdf), 201)
             if self.path == '/api/quiz':
                 return self.json(quiz(json.loads(self.rfile.read(length))))
-            if self.path == '/api/paper':
+            if self.path in ('/api/paper', '/api/paper/prepare'):
                 if length > 2 * 1024 * 1024:
                     return self.json({'error': 'The paper draft is too large.'}, 413)
                 pdf, filename = make_paper(json.loads(self.rfile.read(length)))
+                if self.path.endswith('/prepare'):
+                    return self.json({'url': store_paper(pdf, filename), 'filename': filename}, 201)
                 return self.send_data(pdf, 'application/pdf', filename=filename)
             self.json({'error': 'Page not found.'}, 404)
         except (ValueError, TypeError, fitz.FileDataError) as error:
