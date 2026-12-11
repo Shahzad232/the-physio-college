@@ -20,6 +20,7 @@ function selectOptions(select, choices) {
 }
 
 async function api(path, options) {
+  if (window.studioLocal) return window.studioLocal.request(path, options);
   const response = await fetch(path, options);
   if (response.status === 401) throw new Error('Open the private preview from your signed-in Codex chat.');
   if (!response.headers.get('content-type')?.includes('application/json')) {
@@ -55,8 +56,10 @@ function syncFilters() {
 }
 
 function sourceLink(id, name, page) {
+  const url = window.studioLocal ? window.studioLocal.source(id) : '/pdf/' + id;
+  if (!url) return element('span', name);
   const link = element('a', name);
-  link.href = '/pdf/' + id + (page ? '#page=' + page : '');
+  link.href = url + (page ? '#page=' + page : '');
   link.target = '_blank';
   link.rel = 'noopener';
   return link;
@@ -269,7 +272,7 @@ function showPaperFiles(file) {
       const download = group.querySelector('[data-paper-download]');
       download.href = file.url;
       download.download = file.filename;
-      group.querySelector('[data-paper-open]').href = file.url + '?view=1';
+      group.querySelector('[data-paper-open]').href = file.openUrl || file.url + '?view=1';
     }
   }
 }
