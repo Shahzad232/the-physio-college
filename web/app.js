@@ -148,6 +148,7 @@ $('quiz-form').addEventListener('submit', async event => {
   const makePaper = event.submitter?.id === 'build-paper';
   const request = Object.fromEntries(new FormData(event.currentTarget));
   request.topic = request.topic.trim() || $('syllabus-topic').value.trim();
+  if (makePaper) request.paper = true;
   building = true;
   $('build-quiz').disabled = $('build-paper').disabled = true;
   $('form-status').textContent = makePaper ? 'Building your exam paper…' : 'Building your practice set…';
@@ -174,8 +175,10 @@ $('quiz-form').addEventListener('submit', async event => {
 });
 
 function updatePaperCount() {
-  const count = paperQuestions.filter(q => q.include).length;
-  $('paper-count').textContent = count + (count === 1 ? ' question selected · 1 mark' : ' questions selected · ' + count + ' marks');
+  const selected = paperQuestions.filter(q => q.include);
+  const blanks = selected.filter(q => q.kind === 'blank').length;
+  const count = selected.length;
+  $('paper-count').textContent = `${count - blanks} MCQs · ${blanks} fill-in-the-blanks · ${count} marks`;
   $('download-paper').disabled = $('download-paper-bottom').disabled = downloading || !count;
 }
 
@@ -186,7 +189,18 @@ function startPaper(set, subject, requested) {
   $('paper-subject').value = subject;
   $('paper-found').textContent = set.length < requested ? 'Found ' + set.length + ' of ' + requested + ' requested' : '';
   $('paper-status').textContent = '';
-  $('paper-questions').replaceChildren(...paperQuestions.map(paperQuestion));
+  let index = 0;
+  const sections = [];
+  for (const [kind, title] of [['mcq', 'Multiple-choice questions'], ['blank', 'Fill in the blanks']]) {
+    const group = paperQuestions.filter(question => question.kind === kind);
+    if (!group.length) continue;
+    const section = element('section', undefined, 'paper-section');
+    const list = element('ol', undefined, 'paper-list');
+    list.append(...group.map(question => paperQuestion(question, index++)));
+    section.append(element('h3', title), list);
+    sections.push(section);
+  }
+  $('paper-sections').replaceChildren(...sections);
   $('paper-tab').hidden = false;
   updatePaperCount();
   show('paper');
@@ -218,7 +232,9 @@ function paperQuestion(question, index) {
   const source = element('p', undefined, 'source');
   source.append(sourceLink(question.source.id, question.source.name, question.page),
     document.createTextNode(' · PDF page ' + question.page));
-  const key = element('p', question.answer === null ? 'No verified source key' : 'Source key: ' + 'ABCD'[question.answer], 'source');
+  const keyText = question.kind === 'blank' ? 'Expected answer: ' + question.solution
+    : question.answer === null ? 'No verified source key' : 'Source key: ' + 'ABCD'[question.answer];
+  const key = element('p', keyText, 'source');
   const editor = element('details', undefined, 'paper-editor');
   editor.append(element('summary', 'Edit question'));
 
@@ -236,10 +252,13 @@ function paperQuestion(question, index) {
     editor.append(field);
   }
   addEdit('Question text', question.stem, 1200, value => {question.stem = stem.textContent = value;});
+  if (question.kind === 'blank') editor.append(element('p', 'Use underscores where students should write.', 'note'));
   question.options.forEach((option, i) => addEdit('Option ' + 'ABCD'[i], option, 500, value => {
     question.options[i] = choices[i].textContent = value;
   }));
-  item.append(top, stem, options, source, key, editor);
+  item.append(top, stem);
+  if (question.kind === 'mcq') item.append(options);
+  item.append(source, key, editor);
   return item;
 }
 
@@ -249,7 +268,7 @@ $('paper-form').addEventListener('submit', async event => {
   const fromBottom = event.submitter === $('download-paper-bottom');
   const fields = new FormData(event.currentTarget);
   const selected = paperQuestions.filter(q => q.include)
-    .map(({stem, options}) => ({stem, options}));
+    .map(({kind, stem, options}) => ({kind, stem, options}));
   if (!selected.length) return;
   downloading = true;
   updatePaperCount();

@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlsplit
 import fitz
 
 from bank import BOLD_END, BOLD_START, CHAPTER, STYLED_BANKS, SUBJECTS, index_document
-from paper import make_paper
+from paper import BLANK, make_paper, select_paper_questions
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('PHYSIO_DATA', ROOT / 'local-data'))
@@ -194,7 +194,8 @@ def quiz(request):
                 choices = random.sample(alternatives, 3) + [fact['term']]
                 random.shuffle(choices)
                 phrase = fact.get('connector', 'is') + ' ' + fact['definition']
-                generated.append(dict(stem='Complete the statement: “_____ ' + phrase + '.”',
+                generated.append(dict(stem='Which term matches this description? “' + fact['definition'] + '”',
+                                      fill_stem='__________ ' + phrase + '.',
                                       options=choices, answer=choices.index(fact['term']), chapter=fact['chapter'],
                                       explanation=fact['term'] + ' ' + phrase + '.',
                                       page=fact['page'], source=citation))
@@ -211,7 +212,9 @@ def quiz(request):
         key = re.sub(r'\W+', '', question['stem'].casefold())
         if key not in unique or (unique[key]['answer'] is None and question['answer'] is not None):
             unique[key] = question
-    return list(unique.values())[:count]
+    if request.get('paper') is True:
+        return select_paper_questions(unique.values(), count)
+    return [q for q in unique.values() if not BLANK.search(q['stem'])][:count]
 
 
 class App(BaseHTTPRequestHandler):
