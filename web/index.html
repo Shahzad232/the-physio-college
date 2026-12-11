@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Physio College · MCQ Studio</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="frame mast"><a class="brand" href="/"><span class="mark">P</span><span>The Physio College</span></a><nav aria-label="Workspace"><button id="studio-tab" aria-current="page">MCQ Studio</button><button id="library-tab">Source Library</button></nav></div></header>
+<main class="frame">
+<section id="studio">
+<div class="intro"><p class="eyebrow">STUDY WORKSPACE</p><h1>MCQ Studio</h1><p>Build a practice set from your textbooks and question banks.</p></div>
+<div class="workspace">
+<form class="panel builder" id="quiz-form">
+<h2>Build a practice set</h2>
+<label>Subject<select id="subject" name="subject"></select></label>
+<label>Question source<select id="mode" name="mode"><option value="Mixed">Mixed practice</option><option value="Book">New questions from books</option><option value="Existing">Existing MCQs and papers</option><option value="Past paper">Past papers only</option></select></label>
+<label>Source document<select id="source" name="source"></select></label>
+<label>Chapter<select id="chapter" name="chapter"></select></label>
+<label id="syllabus-field" hidden>Syllabus topic<select id="syllabus"><option value="">Choose a syllabus</option></select><input id="syllabus-topic" list="syllabus-topics" placeholder="Choose or type a topic" hidden><datalist id="syllabus-topics"></datalist></label>
+<div class="split"><label>Topic keyword<input id="topic" name="topic" placeholder="e.g. cell membrane"></label><label>Questions<input type="number" name="count" min="1" max="100" value="10" required></label></div>
+<button class="primary" type="submit">Build practice set <span aria-hidden="true">→</span></button>
+<p class="note" id="form-status" role="status"></p>
+</form>
+<div class="panel practice">
+<div class="practice-head"><div><p class="eyebrow">PRACTICE SET</p><h2 id="practice-title">Your questions</h2></div><span id="progress"></span></div>
+<div id="practice-body"><div class="empty"><span aria-hidden="true">?</span><h3>Ready when you are</h3><p>Choose your sources and build a practice set.</p></div></div>
+</div>
+</div>
+</section>
+<section id="library-view" hidden>
+<div class="intro"><p class="eyebrow">STUDY WORKSPACE</p><h1>Source Library</h1><p>Organize your books, question banks, past papers and syllabuses.</p></div>
+<div class="workspace">
+<form class="panel builder" id="upload-form"><h2>Add a PDF</h2>
+<label>Subject<select id="upload-subject" name="subject"></select></label>
+<label>Document type<select name="kind"><option>Book</option><option>MCQ bank</option><option>Past paper</option><option>Syllabus</option></select></label>
+<label>PDF<input name="pdf" type="file" accept=".pdf,application/pdf" required></label>
+<button class="primary" type="submit">Import PDF <span aria-hidden="true">↑</span></button>
+<p class="note" role="status" id="upload-status">Up to 32 MB per PDF. Scans may take a few minutes.</p>
+</form>
+<div class="panel practice"><div class="practice-head"><h2>Documents</h2><span id="source-count"></span></div><div id="library-list"></div></div>
+</div>
+</section>
+<noscript>Enable JavaScript to use the MCQ Studio.</noscript>
+</main>
+</body>
+</html>

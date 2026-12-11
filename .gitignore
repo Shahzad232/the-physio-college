@@ -6,3 +6,7 @@ dist/
 *.key
 .DS_Store
 Thumbs.db
+
+local-data/
+__pycache__/
+.venv/
