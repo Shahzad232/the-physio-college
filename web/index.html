@@ -21,11 +21,12 @@
 <label>Chapter<select id="chapter" name="chapter"></select></label>
 <label id="syllabus-field" hidden>Syllabus topic<select id="syllabus"><option value="">Choose a syllabus</option></select><input id="syllabus-topic" list="syllabus-topics" placeholder="Choose or type a topic" hidden><datalist id="syllabus-topics"></datalist></label>
 <div class="split"><label>Topic keyword<input id="topic" name="topic" placeholder="e.g. cell membrane"></label><label>Questions<input type="number" name="count" min="1" max="100" value="10" required></label></div>
-<button class="primary" type="submit">Build practice set <span aria-hidden="true">→</span></button>
+<button class="primary" id="build-quiz" type="submit" disabled>Build practice set <span aria-hidden="true">→</span></button>
+<p class="note" id="source-status" role="status"></p>
 <p class="note" id="form-status" role="status"></p>
 </form>
 <div class="panel practice">
-<div class="practice-head"><div><p class="eyebrow">PRACTICE SET</p><h2 id="practice-title">Your questions</h2></div><span id="progress"></span></div>
+<div class="practice-head"><div><p class="eyebrow">PRACTICE SET</p><h2 id="practice-title" tabindex="-1">Your questions</h2></div><span id="progress"></span></div>
 <div id="practice-body"><div class="empty"><span aria-hidden="true">?</span><h3>Ready when you are</h3><p>Choose your sources and build a practice set.</p></div></div>
 </div>
 </div>

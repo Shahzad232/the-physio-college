@@ -17,6 +17,10 @@ function selectOptions(select, choices) {
 
 async function api(path, options) {
   const response = await fetch(path, options);
+  if (response.status === 401) throw new Error('Open the private preview from your signed-in Codex chat.');
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('The workspace did not respond. Try again in a moment.');
+  }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || 'Something went wrong.');
   return result;
@@ -25,11 +29,16 @@ async function api(path, options) {
 function syncFilters() {
   const subject = $('subject').value;
   const mode = $('mode').value;
-  const sources = documents.filter(doc => (!subject || doc.subject === subject) && doc.kind !== 'Syllabus'
+  const sources = documents.filter(doc => doc.count > 0 && (!subject || doc.subject === subject) && doc.kind !== 'Syllabus'
     && (mode !== 'Book' || doc.kind === 'Book')
     && (mode !== 'Existing' || doc.kind !== 'Book')
     && (mode !== 'Past paper' || doc.kind === 'Past paper'));
   selectOptions($('source'), [['', 'All matching documents'], ...sources.map(doc => [doc.id, doc.name])]);
+  const hasQuestions = sources.length > 0;
+  $('build-quiz').disabled = !hasQuestions;
+  $('source-status').textContent = hasQuestions ? '' : mode === 'Past paper'
+    ? 'Add a PDF as a Past paper in the Source Library to use this mode.'
+    : 'Import a matching book or question bank in the Source Library.';
   const chapters = [...new Set(sources.filter(doc => !$('source').value || doc.id === $('source').value)
     .flatMap(doc => doc.chapters))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
   selectOptions($('chapter'), [['', 'All chapters'], ...chapters.map(chapter => [chapter, chapter])]);
@@ -38,6 +47,7 @@ function syncFilters() {
   $('syllabus-field').hidden = !syllabuses.length;
   selectOptions($('syllabus'), [['', 'Choose a syllabus'], ...syllabuses.map(doc => [doc.id, doc.name])]);
   if (oldSyllabus !== $('syllabus').value) $('syllabus').dispatchEvent(new Event('change'));
+  $('form-status').textContent = '';
 }
 
 function sourceLink(id, name, page) {
@@ -87,7 +97,8 @@ $('syllabus').addEventListener('change', async () => {
     const pages = await api('/api/syllabus/' + id);
     if ($('syllabus').value !== id) return;
     const topics = [...new Set(pages.flatMap(page => page.text.split(/[;•\n]|\s+\d+[.)]\s+/))
-      .map(text => text.trim()).filter(text => text.length >= 3 && text.length <= 130))];
+      .map(text => text.trim().replace(/^\d{1,3}[.)]\s+|^[-–•]\s*/, ''))
+      .filter(text => text.length >= 3 && text.length <= 130))];
     $('syllabus-topics').replaceChildren(...topics.map(topic => new Option(topic)));
     $('syllabus-topic').hidden = false;
   } catch (error) {
@@ -100,11 +111,16 @@ $('upload-form').addEventListener('submit', async event => {
   const form = event.currentTarget;
   const input = new FormData(form);
   const button = form.querySelector('button[type=submit]');
+  const pdf = input.get('pdf');
+  if (pdf.size > 32 * 1024 * 1024) {
+    $('upload-status').textContent = 'Choose a PDF up to 32 MB.';
+    return;
+  }
   button.disabled = true;
   $('upload-status').textContent = 'Reading PDF. Scanned pages take longer.';
   try {
-    const result = await api('/api/upload', {method: 'POST', body: input.get('pdf'), headers: {
-      'X-Filename': encodeURIComponent(input.get('pdf').name),
+    const result = await api('/api/upload', {method: 'POST', body: pdf, headers: {
+      'X-Filename': encodeURIComponent(pdf.name),
       'X-Subject': encodeURIComponent(input.get('subject')),
       'X-Kind': input.get('kind')
     }});
@@ -136,11 +152,11 @@ $('quiz-form').addEventListener('submit', async event => {
     responses = [];
     $('form-status').textContent = questions.length < Number(request.count) && questions.length
       ? 'Found ' + questions.length + ' matching questions.' : '';
-    render();
+    showQuestion();
   } catch (error) {
     $('form-status').textContent = error.message;
   } finally {
-    button.disabled = false;
+    button.disabled = Boolean($('source-status').textContent);
   }
 });
 
@@ -149,6 +165,16 @@ function action(label, onClick, disabled = false) {
   button.disabled = disabled;
   button.onclick = onClick;
   return button;
+}
+
+function showQuestion() {
+  render();
+  const title = $('practice-title');
+  title.focus({preventScroll: true});
+  const bounds = title.getBoundingClientRect();
+  if (bounds.top < 0 || bounds.bottom > window.innerHeight || window.matchMedia('(max-width: 740px)').matches) {
+    title.scrollIntoView({block: 'start'});
+  }
 }
 
 function render() {
@@ -168,7 +194,7 @@ function render() {
     const attempted = responses.filter(answer => answer !== undefined).length;
     card.append(element('h3', graded ? correct + ' of ' + graded + ' graded questions correct' : 'Practice set complete'),
       element('p', attempted + ' answered · ' + (questions.length - graded) + ' without a verified answer key'),
-      action('Review questions', () => {position = 0; render();}));
+      action('Review questions', () => {position = 0; showQuestion();}));
     return;
   }
   const selected = responses[position];
@@ -198,6 +224,10 @@ function render() {
     const message = element('p', feedback, 'feedback');
     message.id = 'practice-feedback';
     message.tabIndex = -1;
+    if (question.answer_source) {
+      const {id, name, page} = question.answer_source;
+      message.append(document.createTextNode(' Answer key · '), sourceLink(id, name, page));
+    }
     card.append(message);
   }
   const source = element('p', question.source.kind + ' · ', 'source');
@@ -205,8 +235,8 @@ function render() {
     document.createTextNode(' · PDF page ' + question.page));
   card.append(source);
   const actions = element('div', undefined, 'actions');
-  actions.append(action('Previous', () => {position--; render();}, position === 0),
-    action(position === questions.length - 1 ? 'See results' : 'Next question →', () => {position++; render();}));
+  actions.append(action('Previous', () => {position--; showQuestion();}, position === 0),
+    action(position === questions.length - 1 ? 'See results' : 'Next question →', () => {position++; showQuestion();}));
   card.append(actions);
 }
 

@@ -13,13 +13,15 @@ from urllib.parse import unquote, urlsplit
 
 import fitz
 
-from bank import BOLD_END, BOLD_START, STYLED_BANKS, SUBJECTS, index_document
+from bank import BOLD_END, BOLD_START, CHAPTER, STYLED_BANKS, SUBJECTS, index_document
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('PHYSIO_DATA', ROOT / 'local-data'))
 LOCK = threading.Lock()
 KINDS = ('Book', 'MCQ bank', 'Past paper', 'Syllabus')
 MAX_BYTES = 32 * 1024 * 1024
+TWO_COLUMN_SCAN = 'Physiology & Anatomy McQs 1st Year.pdf'
+ANATOMY_BANK = 'Anatomy,  physiology mcq .pdf'
 
 
 def styled_text(page):
@@ -31,7 +33,7 @@ def styled_text(page):
     return '\n'.join(lines)
 
 
-def extract(pdf, ocr=True, styled=False):
+def extract(pdf, ocr=True, styled=False, two_columns=False):
     with fitz.open(stream=pdf, filetype='pdf') as doc:
         if doc.needs_pass or len(doc) > 450:
             raise ValueError('Use an unlocked PDF with 450 pages or fewer.')
@@ -40,11 +42,20 @@ def extract(pdf, ocr=True, styled=False):
     if ocr and missing:
         def read(index):
             with fitz.open(stream=pdf, filetype='pdf') as document:
-                image = document[index].get_pixmap(dpi=190, colorspace=fitz.csGRAY).tobytes('png')
-            result = subprocess.run(['tesseract', 'stdin', 'stdout', '--psm', '3'], input=image,
-                                    capture_output=True, timeout=35, check=True,
-                                    env={**os.environ, 'OMP_THREAD_LIMIT': '1'})
-            return index, result.stdout.decode()
+                page = document[index]
+                clips = [page.rect]
+                if two_columns:
+                    left, top, right, bottom = page.rect
+                    middle = (left + right) / 2
+                    clips = [fitz.Rect(left, top, middle, bottom), fitz.Rect(middle, top, right, bottom)]
+                parts = []
+                for clip in clips:
+                    image = page.get_pixmap(clip=clip, dpi=200, colorspace=fitz.csGRAY).tobytes('png')
+                    result = subprocess.run(['tesseract', 'stdin', 'stdout', '--psm', '6' if two_columns else '3'],
+                                            input=image, capture_output=True, timeout=35, check=True,
+                                            env={**os.environ, 'OMP_THREAD_LIMIT': '1'})
+                    parts.append(result.stdout.decode())
+            return index, '\n'.join(parts)
         with ThreadPoolExecutor(max_workers=4) as pool:
             for index, value in pool.map(read, missing):
                 pages[index] = value or pages[index]
@@ -53,7 +64,8 @@ def extract(pdf, ocr=True, styled=False):
 
 def ingest(name, subject, kind, pdf, pages=None):
     ident = hashlib.sha256((subject + '\0' + kind + '\0').encode() + pdf).hexdigest()[:24]
-    pages = extract(pdf, styled=name in STYLED_BANKS) if pages is None else pages
+    if pages is None:
+        pages = extract(pdf, styled=name in STYLED_BANKS, two_columns=name == TWO_COLUMN_SCAN)
     doc = index_document(name, subject, kind, pages)
     doc['id'] = ident
     if not any(page.strip() for page in pages):
@@ -68,7 +80,39 @@ def ingest(name, subject, kind, pdf, pages=None):
 
 
 def library():
-    return [json.loads(p.read_text()) for p in sorted(DATA.glob('*.json'))]
+    docs = [json.loads(p.read_text()) for p in sorted(DATA.glob('*.json'))]
+    by_name = {doc['name']: doc for doc in docs
+               if doc['subject'] == 'Anatomy & Physiology' and doc['kind'] == 'MCQ bank'}
+    scan, bank = by_name.get(TWO_COLUMN_SCAN), by_name.get(ANATOMY_BANK)
+    if scan and bank:
+        match_scan_answers(scan, bank)
+    return docs
+
+
+def match_scan_answers(scan, bank):
+    def normalize(text):
+        return re.sub(r'\s+', ' ', text).strip().casefold().rstrip(' .?')
+
+    def signature(question):
+        return normalize(question['stem']), tuple(sorted(map(normalize, question['options'])))
+
+    matches = {}
+    for q in bank['questions']:
+        if q['answer'] is not None:
+            matches.setdefault(signature(q), []).append(q)
+    for q in scan['questions']:
+        verified = matches.get(signature(q), [])
+        if len(verified) != 1:
+            continue
+        original = verified[0]
+        verified_option = normalize(original['options'][original['answer']])
+        positions = [index for index, option in enumerate(q['options']) if normalize(option) == verified_option]
+        if len(positions) != 1:
+            continue
+        q['chapter'] = original['chapter']
+        if q['answer'] is None:
+            q['answer'] = positions[0]
+            q['answer_source'] = {'id': bank['id'], 'name': bank['name'], 'page': original['page']}
 
 
 def summary(doc):
@@ -82,41 +126,77 @@ def chapter_order(value):
     return re.sub(r'\d+', lambda m: m[0].zfill(4), value)
 
 
+def topic_words(value):
+    words = re.findall(r'[^\W_]+', value.casefold())
+    return [word[:-1] if len(word) > 3 and word.endswith('s') and not word.endswith(('ss', 'us', 'is')) else word
+            for word in words]
+
+
+def matches_topic(topic, *fields):
+    if not topic:
+        return True
+    needle = ' ' + ' '.join(topic) + ' '
+    return any(needle in ' ' + ' '.join(topic_words(field)) + ' ' for field in fields if field)
+
+
 def quiz(request):
+    if not isinstance(request, dict):
+        raise ValueError('Quiz filters must be an object.')
     docs = library()
     subject = request.get('subject', '')
     source = request.get('source', '')
     chapter = request.get('chapter', '')
-    topic = str(request.get('topic', '')).casefold().strip()
+    topic_label = str(request.get('topic', '')).strip()
+    if heading := CHAPTER.fullmatch(topic_label):
+        topic_label = heading[2] or topic_label
+    topic = topic_words(topic_label)
     mode = request.get('mode', 'Mixed')
     count = max(1, min(100, int(request.get('count', 10))))
     generated, imported = [], []
+    chapter_subjects = {
+        doc['subject'] for doc in docs
+        if any(item['chapter'] == chapter for item in doc['facts'] + doc['questions'])
+    }
+    _, _, title = str(chapter).partition(' · ')
+    if title.startswith('Chapter '):
+        _, _, title = title.partition(' · ')
+    chapter_topic = topic_words(title)
+
+    def matches(q, doc, *fields):
+        if chapter and q['chapter'] != chapter:
+            if (mode != 'Mixed' or source or doc['kind'] == 'Book' or not chapter_topic
+                    or doc['subject'] not in chapter_subjects):
+                return False
+            if not matches_topic(chapter_topic, q['chapter'], *fields):
+                return False
+        return matches_topic(topic, q['chapter'], *fields)
+
     for doc in docs:
         if doc['kind'] == 'Syllabus' or (subject and doc['subject'] != subject) or (source and doc['id'] != source):
             continue
         citation = {'id': doc['id'], 'name': doc['name'], 'kind': doc['kind'], 'subject': doc['subject']}
         if mode in ('Mixed', 'Existing', 'Past paper') and (mode != 'Past paper' or doc['kind'] == 'Past paper'):
-            imported.extend({**q, 'source': citation} for q in doc['questions'])
+            for q in doc['questions']:
+                answer_text = q['options'][q['answer']] if q['answer'] is not None else ''
+                if matches(q, doc, q['stem'], answer_text):
+                    imported.append({**q, 'source': citation})
         if mode in ('Mixed', 'Book'):
-            terms = list({fact['term'] for fact in doc['facts']})
+            terms = {tuple(topic_words(fact['term'])): fact['term'] for fact in doc['facts']}
             for fact in doc['facts']:
-                alternatives = [term for term in terms if term.casefold() != fact['term'].casefold()
-                                and term.casefold() not in fact['definition'].casefold()]
+                if not matches(fact, doc, fact['term'], fact['definition']):
+                    continue
+                answer_words = tuple(topic_words(fact['term']))
+                alternatives = [term for words, term in terms.items() if words != answer_words
+                                and not matches_topic(words, fact['definition'])]
                 if len(alternatives) < 3:
                     continue
                 choices = random.sample(alternatives, 3) + [fact['term']]
                 random.shuffle(choices)
-                generated.append(dict(stem='Which term matches this description? “' + fact['definition'] + '”',
+                phrase = fact.get('connector', 'is') + ' ' + fact['definition']
+                generated.append(dict(stem='Complete the statement: “_____ ' + phrase + '.”',
                                       options=choices, answer=choices.index(fact['term']), chapter=fact['chapter'],
-                                      explanation=fact['term'] + ' — ' + fact['definition'],
+                                      explanation=fact['term'] + ' ' + phrase + '.',
                                       page=fact['page'], source=citation))
-    def matches(q):
-        if chapter and q['chapter'] != chapter:
-            return False
-        searchable = ' '.join([q['stem'], *q['options'], q['chapter']]).casefold()
-        return not topic or topic in searchable
-    imported = [q for q in imported if matches(q)]
-    generated = [q for q in generated if matches(q)]
     random.shuffle(imported)
     random.shuffle(generated)
     candidates = []
@@ -127,7 +207,9 @@ def quiz(request):
             candidates.append(imported.pop())
     unique = {}
     for question in candidates:
-        unique.setdefault(re.sub(r'\W+', '', question['stem'].casefold()), question)
+        key = re.sub(r'\W+', '', question['stem'].casefold())
+        if key not in unique or (unique[key]['answer'] is None and question['answer'] is not None):
+            unique[key] = question
     return list(unique.values())[:count]
 
 

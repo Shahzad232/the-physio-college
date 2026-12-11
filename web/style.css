@@ -34,6 +34,7 @@ button:disabled{opacity:.55;cursor:default}
 .note:empty{display:none}
 .practice-head{padding:21px 23px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px}
 .practice-head h2{margin:3px 0 0}
+#practice-title{scroll-margin-top:24px}
 .practice-head span,.source{font-size:12px;color:var(--muted)}
 .empty{min-height:384px;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:24px;text-align:center}
 .empty span{display:grid;place-items:center;background:var(--mint);color:var(--green);width:54px;height:54px;border-radius:16px;font:29px Georgia,serif;margin-bottom:16px}
